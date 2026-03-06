@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OPERATION: DARKGATE — Command Screen</title>
+  <link rel="stylesheet" href="style.css">
+  <!-- PeerJS for device-to-device communication -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <!-- QRCode library for generating QR codes -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+</head>
+<body class="pc-mode">
+
+<div id="pc-app">
+
+  <!-- ── Status Bar (always visible) ── -->
+  <div id="status-bar">
+    <span class="mission-label">OPERATION: DARKGATE</span>
+    <div class="conn-status">
+      <div class="conn-dot" id="dot-p1">SIGNAL DECODER</div>
+      <div class="conn-dot" id="dot-p2">FIREWALL BREAKER</div>
+    </div>
+    <span id="status-text" style="font-size:11px;letter-spacing:2px;color:var(--text-dim)">OFFLINE</span>
+  </div>
+
+  <!-- ── Alarm Fill Bar ── -->
+  <div id="alarm-bar"><div id="alarm-fill"></div></div>
+
+  <!-- ── Stage Area ── -->
+  <div id="stage-area">
+    <!-- Animated scan line (decorative) -->
+    <div class="scan-line"></div>
+
+    <!-- ─────────── LOBBY SCREEN ─────────── -->
+    <div id="lobby-screen">
+      <div class="lobby-title">OPERATION: DARKGATE</div>
+      <div class="lobby-subtitle">COOPERATIVE HACKING SIMULATION</div>
+
+      <div class="lobby-panels">
+        <!-- Phone 1 QR -->
+        <div class="qr-panel">
+          <div class="qr-label">SIGNAL DECODER</div>
+          <div class="qr-code-container" id="qr1"></div>
+          <div class="room-code" id="room-code-display">------</div>
+          <div class="phone-status" id="p1-status">WAITING FOR AGENT...</div>
+        </div>
+
+        <!-- Centre info -->
+        <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-width:160px;">
+          <div style="font-family:var(--font-head);font-size:11px;letter-spacing:3px;color:var(--text-dim)">ROOM CODE</div>
+          <div id="room-code-big" style="font-family:var(--font-head);font-size:36px;letter-spacing:8px;color:var(--primary);text-shadow:var(--glow-g)">------</div>
+          <div class="waiting-msg" id="waiting-msg">SCAN QR OR ENTER CODE</div>
+          <div style="font-size:10px;letter-spacing:2px;color:var(--text-dim);text-align:center;max-width:140px;">
+            Open phone1.html<br>and phone2.html<br>on two smartphones
+          </div>
+        </div>
+
+        <!-- Phone 2 QR -->
+        <div class="qr-panel">
+          <div class="qr-label">FIREWALL BREAKER</div>
+          <div class="qr-code-container" id="qr2"></div>
+          <div class="room-code" id="room-code-display2">------</div>
+          <div class="phone-status" id="p2-status">WAITING FOR AGENT...</div>
+        </div>
+      </div>
+
+      <!-- Stage progress dots (shown once briefing begins) -->
+      <div class="stage-dots" id="stage-dots" style="opacity:0.3">
+        <div class="stage-dot" id="sdot-1">1</div>
+        <div class="stage-dot" id="sdot-2">2</div>
+        <div class="stage-dot" id="sdot-3">3</div>
+        <div class="stage-dot" id="sdot-4">4</div>
+        <div class="stage-dot" id="sdot-5">5</div>
+      </div>
+    </div>
+
+    <!-- ─────────── BRIEFING SCREEN ─────────── -->
+    <div id="briefing-screen" class="hidden">
+      <div class="briefing-header">// CLASSIFIED — EYES ONLY</div>
+      <div id="briefing-text"></div>
+      <div class="briefing-progress" id="briefing-dots"></div>
+    </div>
+
+    <!-- ─────────── GAME SCREEN (shown during S1–S5) ─────────── -->
+    <div id="game-screen" class="hidden">
+
+      <!-- Stage header -->
+      <div class="stage-header">
+        <div class="stage-number" id="g-stage-num">01</div>
+        <div class="stage-info">
+          <h2 id="g-stage-title">ACCESS TERMINAL</h2>
+          <p id="g-stage-desc">Establishing initial connection to remote system</p>
+        </div>
+        <div style="margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:4px">
+          <div class="stage-dots">
+            <div class="stage-dot" id="sg-dot-1">1</div>
+            <div class="stage-dot" id="sg-dot-2">2</div>
+            <div class="stage-dot" id="sg-dot-3">3</div>
+            <div class="stage-dot" id="sg-dot-4">4</div>
+            <div class="stage-dot" id="sg-dot-5">5</div>
+          </div>
+          <div id="stage-timer" class="hidden">00:00</div>
+        </div>
+      </div>
+
+      <!-- Terminal log -->
+      <div id="terminal-log">
+        <div class="log-line system">> SYSTEM READY</div>
+      </div>
+
+      <!-- Stage-specific visuals -->
+      <div id="stage-visuals">
+
+        <!-- S1: Two progress bars -->
+        <div id="vis-s1" class="progress-panels">
+          <div class="progress-panel">
+            <h3>SIGNAL DECODER — PATTERN ECHO</h3>
+            <div class="progress-bar-wrap"><div class="progress-bar-fill" id="pb-p1"></div></div>
+            <div class="progress-status" id="ps-p1">AWAITING INPUT</div>
+          </div>
+          <div class="progress-panel">
+            <h3>FIREWALL BREAKER — BINARY GATE</h3>
+            <div class="progress-bar-wrap"><div class="progress-bar-fill p2" id="pb-p2"></div></div>
+            <div class="progress-status" id="ps-p2">AWAITING INPUT</div>
+          </div>
+        </div>
+
+        <!-- S2: Firewall strength meter -->
+        <div id="vis-s2" class="hidden">
+          <div style="text-align:center;margin-bottom:12px;font-size:11px;letter-spacing:3px;color:var(--text-dim)">FIREWALL INTEGRITY</div>
+          <div style="height:24px;border:1px solid var(--border);overflow:hidden;background:var(--bg)">
+            <div id="firewall-bar" style="height:100%;width:100%;background:var(--danger);transition:width 0.5s ease;box-shadow:var(--glow-r)"></div>
+          </div>
+          <div class="progress-panels" style="margin-top:14px">
+            <div class="progress-panel">
+              <h3>SIGNAL DECODER — CODE RECONSTRUCTOR</h3>
+              <div class="progress-bar-wrap"><div class="progress-bar-fill" id="pb-p1-s2"></div></div>
+              <div class="progress-status" id="ps-p1-s2">AWAITING INPUT</div>
+            </div>
+            <div class="progress-panel">
+              <h3>FIREWALL BREAKER — CIRCUIT TRACER</h3>
+              <div class="progress-bar-wrap"><div class="progress-bar-fill p2" id="pb-p2-s2"></div></div>
+              <div class="progress-status" id="ps-p2-s2">AWAITING INPUT</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- S3: Decryption bar -->
+        <div id="vis-s3" class="hidden">
+          <div style="text-align:center;margin-bottom:12px;font-size:11px;letter-spacing:3px;color:var(--text-dim)">DECRYPTION PROGRESS</div>
+          <div style="height:32px;border:1px solid var(--border);overflow:hidden;background:var(--bg);margin-bottom:14px">
+            <div id="decrypt-bar" style="height:100%;width:0%;background:var(--primary);transition:width 0.5s ease;box-shadow:var(--glow-g)"></div>
+          </div>
+          <div class="progress-panels">
+            <div class="progress-panel">
+              <h3>SIGNAL DECODER — MEMORY MATRIX</h3>
+              <div class="progress-bar-wrap"><div class="progress-bar-fill" id="pb-p1-s3"></div></div>
+              <div class="progress-status" id="ps-p1-s3">AWAITING INPUT</div>
+            </div>
+            <div class="progress-panel">
+              <h3>FIREWALL BREAKER — SEQUENCE LOCK</h3>
+              <div class="progress-bar-wrap"><div class="progress-bar-fill p2" id="pb-p2-s3"></div></div>
+              <div class="progress-status" id="ps-p2-s3">AWAITING INPUT</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- S4: Countdown + alarm -->
+        <div id="vis-s4" class="hidden" style="text-align:center">
+          <div style="font-family:var(--font-head);font-size:12px;letter-spacing:4px;color:var(--danger);margin-bottom:12px">
+            ⚠ SECURITY RESPONSE DETECTED ⚠
+          </div>
+          <div id="s4-countdown" style="font-family:var(--font-head);font-size:60px;color:var(--warning);text-shadow:var(--glow-y);letter-spacing:8px">60</div>
+          <div class="progress-panels" style="margin-top:14px">
+            <div class="progress-panel">
+              <h3>SIGNAL DECODER — FRAGMENT MATCH</h3>
+              <div class="progress-bar-wrap"><div class="progress-bar-fill" id="pb-p1-s4"></div></div>
+              <div class="progress-status" id="ps-p1-s4">AWAITING INPUT</div>
+            </div>
+            <div class="progress-panel">
+              <h3>FIREWALL BREAKER — NODE PURGE</h3>
+              <div class="progress-bar-wrap"><div class="progress-bar-fill p2" id="pb-p2-s4"></div></div>
+              <div class="progress-status" id="ps-p2-s4">AWAITING INPUT</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- S5: Cooperative final -->
+        <div id="vis-s5" class="hidden">
+          <div style="text-align:center;font-family:var(--font-head);font-size:11px;letter-spacing:4px;color:var(--secondary);margin-bottom:16px">
+            COOPERATIVE MAINFRAME BREACH IN PROGRESS
+          </div>
+          <div style="display:flex;gap:8px;justify-content:center;margin-bottom:16px" id="s5-slots">
+            <!-- slots filled dynamically -->
+          </div>
+          <div class="progress-panels">
+            <div class="progress-panel">
+              <h3>SIGNAL DECODER — TRANSMITTING SEQUENCE</h3>
+              <div class="progress-status" id="ps-p1-s5" style="margin-top:0">BROADCASTING...</div>
+            </div>
+            <div class="progress-panel">
+              <h3>FIREWALL BREAKER — INPUTTING SEQUENCE</h3>
+              <div class="progress-bar-wrap"><div class="progress-bar-fill p2" id="pb-p2-s5"></div></div>
+              <div class="progress-status" id="ps-p2-s5">AWAITING INPUT</div>
+            </div>
+          </div>
+        </div>
+
+      </div><!-- /stage-visuals -->
+    </div><!-- /game-screen -->
+
+    <!-- ─────────── BIG MESSAGES ─────────── -->
+    <div id="big-message" class="hidden">
+      <h1 id="big-msg-text">ACCESS GRANTED</h1>
+      <p  id="big-msg-sub">MISSION COMPLETE</p>
+    </div>
+
+  </div><!-- /stage-area -->
+</div><!-- /pc-app -->
+
+<!-- Shared game data & utilities -->
+<script src="script.js"></script>
+
+<script>
+/* ============================================================
+   PC GAME CONTROLLER
+   Manages the entire game flow, PeerJS hub, and stage display
+   ============================================================ */
+
+// ─────────────────────────────────────────────────────
+// DOM REFERENCES
+// ─────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+
+const UI = {
+  lobbyScreen:  $('lobby-screen'),
+  briefing:     $('briefing-screen'),
+  gameScreen:   $('game-screen'),
+  bigMessage:   $('big-message'),
+  bigMsgText:   $('big-msg-text'),
+  bigMsgSub:    $('big-msg-sub'),
+  statusText:   $('status-text'),
+  alarmFill:    $('alarm-fill'),
+  terminalLog:  $('terminal-log'),
+  roomBig:      $('room-code-big'),
+  briefingText: $('briefing-text'),
+  stageNum:     $('g-stage-num'),
+  stageTitle:   $('g-stage-title'),
+  stageDesc:    $('g-stage-desc'),
+  stageTimer:   $('stage-timer'),
+  s4countdown:  $('s4-countdown'),
+  decryptBar:   $('decrypt-bar'),
+  firewallBar:  $('firewall-bar'),
+};
+
+// ─────────────────────────────────────────────────────
+// GAME STATE
+// ─────────────────────────────────────────────────────
+const state = {
+  stage:           STAGE.LOBBY,
+  roomCode:        '',
+  peer:            null,
+  conn1:           null,   // DataConnection to phone 1
+  conn2:           null,   // DataConnection to phone 2
+  p1Ready:         false,
+  p2Ready:         false,
+  p1StageComplete: false,
+  p2StageComplete: false,
+  alarmLevel:      0,       // 0–100
+  timerInterval:   null,
+  s4TimeLeft:      60,
+  finalSequence:   [],      // Stage 5 answer
+  finalProgress:   0,       // How many symbols phone 2 has correct
+  stageCompleteLock: false, // Prevents double-advancing
+};
+
+// ─────────────────────────────────────────────────────
+// LOGGING
+// ─────────────────────────────────────────────────────
+function log(text, cls = 'log-line') {
+  const div = document.createElement('div');
+  div.className = cls;
+  div.textContent = text;
+  UI.terminalLog.appendChild(div);
+  UI.terminalLog.scrollTop = UI.terminalLog.scrollHeight;
+}
+
+// ─────────────────────────────────────────────────────
+// SHOW / HIDE SCREENS
+// ─────────────────────────────────────────────────────
+function showScreen(name) {
+  ['lobby-screen','briefing-screen','game-screen','big-message'].forEach(id => {
+    $(id).classList.add('hidden');
+  });
+  $(name).classList.remove('hidden');
+}
+
+function showStageVisuals(stageKey) {
+  ['vis-s1','vis-s2','vis-s3','vis-s4','vis-s5'].forEach(id => {
+    $(id).classList.add('hidden');
+  });
+  const map = { S1:'vis-s1', S2:'vis-s2', S3:'vis-s3', S4:'vis-s4', S5:'vis-s5' };
+  if (map[stageKey]) $(map[stageKey]).classList.remove('hidden');
+}
+
+function updateStageDots(currentStageKey) {
+  const order = ['S1','S2','S3','S4','S5'];
+  const idx = order.indexOf(currentStageKey);
+  // Update both sets of dots
+  ['sdot','sg-dot'].forEach(prefix => {
+    order.forEach((s, i) => {
+      const dot = $(`${prefix}-${i+1}`) || $(`${prefix}${i+1}`);
+      if (!dot) return;
+      dot.classList.remove('active','done');
+      if (i < idx) dot.classList.add('done');
+      else if (i === idx) dot.classList.add('active');
+    });
+  });
+}
+
+// ─────────────────────────────────────────────────────
+// ALARM SYSTEM
+// ─────────────────────────────────────────────────────
+function increaseAlarm(amount) {
+  state.alarmLevel = Math.min(100, state.alarmLevel + amount);
+  UI.alarmFill.style.width = state.alarmLevel + '%';
+  // Colour shifts: green → yellow → red
+  if (state.alarmLevel < 40) {
+    UI.alarmFill.style.background = 'var(--primary)';
+  } else if (state.alarmLevel < 70) {
+    UI.alarmFill.style.background = 'var(--warning)';
+  } else {
+    UI.alarmFill.style.background = 'var(--danger)';
+    document.body.classList.add('alarm-active');
+  }
+
+  // Broadcast alarm level to phones
+  sendAll(Msg.alarmUpdate(state.alarmLevel));
+
+  if (state.alarmLevel >= 100 && state.stage !== STAGE.FAILURE) {
+    triggerFailure();
+  }
+}
+
+// ─────────────────────────────────────────────────────
+// PEERJS — CONNECTION HUB
+// ─────────────────────────────────────────────────────
+function initPeer() {
+  state.roomCode = generateRoomCode();
+
+  // Display room code
+  UI.roomBig.textContent = state.roomCode;
+  $('room-code-display').textContent  = state.roomCode;
+  $('room-code-display2').textContent = state.roomCode;
+
+  // Build phone URLs (relative to this page's location)
+  const base = window.location.href.replace(/[^/]*$/, '');
+  const url1 = `${base}phone1.html?room=${state.roomCode}`;
+  const url2 = `${base}phone2.html?room=${state.roomCode}`;
+
+  // Generate QR codes
+  try {
+    new QRCode($('qr1'), { text: url1, width: 140, height: 140, colorDark: '#000', colorLight: '#fff' });
+    new QRCode($('qr2'), { text: url2, width: 140, height: 140, colorDark: '#000', colorLight: '#fff' });
+  } catch(e) {
+    console.warn('QRCode generation failed:', e);
+  }
+
+  // Create PeerJS peer using room code as the peer ID
+  // The 'darkgate-' prefix avoids collisions with other users
+  const peerId = 'dg-' + state.roomCode;
+  state.peer = new Peer(peerId);
+
+  state.peer.on('open', id => {
+    UI.statusText.textContent = 'READY — CODE: ' + state.roomCode;
+    log('> PEER SERVER CONNECTED. ROOM: ' + state.roomCode, 'log-line system');
+    log('> WAITING FOR OPERATIVES TO CONNECT...', 'log-line');
+  });
+
+  state.peer.on('error', err => {
+    console.error('PeerJS error:', err);
+    UI.statusText.textContent = 'CONNECTION ERROR';
+    log('> ERROR: ' + err.type, 'log-line danger');
+    // If ID is taken, regenerate
+    if (err.type === 'unavailable-id') {
+      setTimeout(initPeer, 1000);
+    }
+  });
+
+  // Handle incoming connections from phones
+  state.peer.on('connection', conn => {
+    conn.on('open', () => {
+      log('> NEW CONNECTION FROM DEVICE', 'log-line system');
+    });
+
+    // All messages from phones arrive here
+    conn.on('data', data => handlePhoneMessage(conn, data));
+
+    conn.on('close',  () => handleDisconnect(conn));
+    conn.on('error', e => log('> CONN ERROR: ' + e, 'log-line danger'));
+  });
+}
+
+/** Send a message to phone 1 */
+function send1(data) {
+  if (state.conn1 && state.conn1.open) {
+    state.conn1.send(data);
+  }
+}
+
+/** Send a message to phone 2 */
+function send2(data) {
+  if (state.conn2 && state.conn2.open) {
+    state.conn2.send(data);
+  }
+}
+
+/** Broadcast to both phones */
+function sendAll(data) {
+  send1(data); send2(data);
+}
+
+/** Handle a READY message — assign the connection to the right role */
+function handlePhoneMessage(conn, data) {
+  if (!data || !data.type) return;
+
+  // ── READY: phone identifies itself ──
+  if (data.type === 'READY') {
+    if (data.role === 'phone1' && !state.conn1) {
+      state.conn1 = conn;
+      state.p1Ready = true;
+      $('dot-p1').classList.add('connected');
+      $('p1-status').textContent = '● SIGNAL DECODER ONLINE';
+      $('p1-status').classList.add('ready');
+      log('> SIGNAL DECODER CONNECTED', 'log-line success');
+      Sound.correct();
+      checkBothReady();
+    } else if (data.role === 'phone2' && !state.conn2) {
+      state.conn2 = conn;
+      state.p2Ready = true;
+      $('dot-p2').classList.add('connected');
+      $('p2-status').textContent = '● FIREWALL BREAKER ONLINE';
+      $('p2-status').classList.add('ready');
+      log('> FIREWALL BREAKER CONNECTED', 'log-line success');
+      Sound.correct();
+      checkBothReady();
+    }
+    return;
+  }
+
+  // ── Ignore messages if not in a game stage ──
+  if (![STAGE.S1,STAGE.S2,STAGE.S3,STAGE.S4,STAGE.S5].includes(state.stage)) return;
+
+  // ── PUZZLE_COMPLETE ──
+  if (data.type === 'PUZZLE_COMPLETE') {
+    const isP1 = data.role === 'phone1';
+    if (isP1) {
+      state.p1StageComplete = true;
+      log(`> SIGNAL DECODER — STAGE ${data.stage} COMPLETE`, 'log-line success');
+      Sound.stageComplete();
+    } else {
+      state.p2StageComplete = true;
+      log(`> FIREWALL BREAKER — STAGE ${data.stage} COMPLETE`, 'log-line success');
+      Sound.stageComplete();
+    }
+    updateProgressBars(state.stage, isP1 ? 'p1' : 'p2', 100, 'COMPLETE ✓');
+    checkStageClear();
+    return;
+  }
+
+  // ── PUZZLE_FAIL ──
+  if (data.type === 'PUZZLE_FAIL') {
+    log(`> WARNING: ${data.role === 'phone1' ? 'SIGNAL DECODER' : 'FIREWALL BREAKER'} FAILED — ALARM RISING`, 'log-line danger');
+    increaseAlarm(15);
+    Sound.alarm();
+    return;
+  }
+
+  // ── PROGRESS (optional live updates from phones) ──
+  if (data.type === 'PROGRESS') {
+    const isP1 = data.role === 'phone1';
+    updateProgressBars(state.stage, isP1 ? 'p1' : 'p2', data.value, null);
+    // Update firewall bar for S2
+    if (state.stage === STAGE.S2) {
+      const combined = (
+        (state.p1StageComplete ? 50 : (isP1 ? data.value * 0.5 : 0)) +
+        (state.p2StageComplete ? 50 : (!isP1 ? data.value * 0.5 : 0))
+      );
+      $('firewall-bar').style.width = (100 - combined) + '%';
+      $('decrypt-bar') && ($('decrypt-bar').style.width = combined + '%');
+    }
+    if (state.stage === STAGE.S3) {
+      const total = ((isP1 ? data.value : 0) + (!isP1 ? data.value : 0)) / 2;
+      $('decrypt-bar').style.width = total + '%';
+    }
+    return;
+  }
+
+  // ── FINAL_TAP (stage 5: phone 2 taps a symbol) ──
+  if (data.type === 'FINAL_TAP') {
+    handleFinalTap(data.symbol);
+    return;
+  }
+}
+
+/** Update a specific progress bar based on stage & role */
+function updateProgressBars(stageKey, role, value, statusText) {
+  const maps = {
+    S1: { p1: ['pb-p1','ps-p1'], p2: ['pb-p2','ps-p2'] },
+    S2: { p1: ['pb-p1-s2','ps-p1-s2'], p2: ['pb-p2-s2','ps-p2-s2'] },
+    S3: { p1: ['pb-p1-s3','ps-p1-s3'], p2: ['pb-p2-s3','ps-p2-s3'] },
+    S4: { p1: ['pb-p1-s4','ps-p1-s4'], p2: ['pb-p2-s4','ps-p2-s4'] },
+    S5: { p1: [],                       p2: ['pb-p2-s5','ps-p2-s5'] },
+  };
+  const ids = maps[stageKey]?.[role];
+  if (!ids || ids.length < 2) return;
+  const [barId, statId] = ids;
+  if ($(barId)) $(barId).style.width = value + '%';
+  if ($(statId) && statusText) $(statId).textContent = statusText;
+}
+
+function handleDisconnect(conn) {
+  if (conn === state.conn1) {
+    state.conn1 = null;
+    state.p1Ready = false;
+    $('dot-p1').classList.remove('connected');
+    $('p1-status').textContent = 'DISCONNECTED';
+    $('p1-status').classList.remove('ready');
+    log('> SIGNAL DECODER DISCONNECTED', 'log-line danger');
+  } else if (conn === state.conn2) {
+    state.conn2 = null;
+    state.p2Ready = false;
+    $('dot-p2').classList.remove('connected');
+    $('p2-status').textContent = 'DISCONNECTED';
+    $('p2-status').classList.remove('ready');
+    log('> FIREWALL BREAKER DISCONNECTED', 'log-line danger');
+  }
+}
+
+// ─────────────────────────────────────────────────────
+// GAME FLOW
+// ─────────────────────────────────────────────────────
+function checkBothReady() {
+  if (state.p1Ready && state.p2Ready && state.stage === STAGE.LOBBY) {
+    log('> ALL OPERATIVES ONLINE. INITIATING BRIEFING...', 'log-line success');
+    setTimeout(startBriefing, 1200);
+  }
+}
+
+/** Type out the mission briefing line by line */
+async function startBriefing() {
+  state.stage = STAGE.BRIEFING;
+  $('stage-dots').style.opacity = '1';
+  showScreen('briefing-screen');
+
+  for (let i = 0; i < BRIEFING_LINES.length; i++) {
+    await sleep(i === 0 ? 0 : 250);
+    const line = document.createElement('div');
+    line.textContent = BRIEFING_LINES[i];
+    line.style.color = i === 0 ? 'var(--danger)' : 'var(--text)';
+    UI.briefingText.appendChild(line);
+    // Auto-scroll
+    UI.briefingText.scrollTop = UI.briefingText.scrollHeight;
+  }
+
+  // After briefing, wait 2 sec then begin stage 1
+  await sleep(2200);
+  startStage(STAGE.S1);
+}
+
+/** Begin a numbered stage */
+function startStage(stageKey) {
+  state.stage = stageKey;
+  state.p1StageComplete = false;
+  state.p2StageComplete = false;
+  state.stageCompleteLock = false;
+
+  // Clear timers from previous stage
+  if (state.timerInterval) {
+    clearInterval(state.timerInterval);
+    state.timerInterval = null;
+  }
+
+  const meta = STAGE_META[stageKey];
+  if (!meta) return;
+
+  // Update stage header
+  UI.stageNum.textContent   = meta.num;
+  UI.stageTitle.textContent = meta.title;
+  UI.stageDesc.textContent  = meta.desc;
+
+  updateStageDots(stageKey);
+  showScreen('game-screen');
+  showStageVisuals(stageKey);
+  UI.stageTimer.classList.add('hidden');
+
+  log(`> ──────────────────────────`, 'log-line');
+  log(`> STAGE ${meta.num}: ${meta.title}`, 'log-line system');
+  log(`> ${meta.desc.toUpperCase()}`, 'log-line');
+
+  // Stage-specific setup
+  switch (stageKey) {
+    case STAGE.S1:
+      log('> SIGNAL DECODER: Begin pattern recognition', 'log-line');
+      log('> FIREWALL BREAKER: Begin binary decryption', 'log-line');
+      // Reset S1 progress bars
+      $('pb-p1').style.width = '0%'; $('ps-p1').textContent = 'IN PROGRESS';
+      $('pb-p2').style.width = '0%'; $('ps-p2').textContent = 'IN PROGRESS';
+      break;
+
+    case STAGE.S2:
+      log('> SIGNAL DECODER: Reconstructing access codes', 'log-line');
+      log('> FIREWALL BREAKER: Routing bypass circuits', 'log-line');
+      $('firewall-bar').style.width = '100%';
+      $('pb-p1-s2').style.width = '0%'; $('ps-p1-s2').textContent = 'IN PROGRESS';
+      $('pb-p2-s2').style.width = '0%'; $('ps-p2-s2').textContent = 'IN PROGRESS';
+      break;
+
+    case STAGE.S3:
+      log('> SIGNAL DECODER: Solving memory matrix', 'log-line');
+      log('> FIREWALL BREAKER: Cracking sequence lock', 'log-line');
+      $('decrypt-bar').style.width = '0%';
+      $('pb-p1-s3').style.width = '0%'; $('ps-p1-s3').textContent = 'IN PROGRESS';
+      $('pb-p2-s3').style.width = '0%'; $('ps-p2-s3').textContent = 'IN PROGRESS';
+      break;
+
+    case STAGE.S4:
+      log('> WARNING: COUNTERMEASURES ACTIVATED', 'log-line danger');
+      log('> BOTH OPERATIVES: MOVE FAST!', 'log-line warn');
+      document.body.classList.add('alarm-active');
+      $('pb-p1-s4').style.width = '0%'; $('ps-p1-s4').textContent = 'IN PROGRESS';
+      $('pb-p2-s4').style.width = '0%'; $('ps-p2-s4').textContent = 'IN PROGRESS';
+      state.s4TimeLeft = 75;
+      $('s4-countdown').textContent = state.s4TimeLeft;
+      startS4Timer();
+      break;
+
+    case STAGE.S5:
+      log('> INITIATING COOPERATIVE MAINFRAME BREACH', 'log-line system');
+      log('> SIGNAL DECODER: Broadcast the sequence!', 'log-line');
+      log('> FIREWALL BREAKER: Enter the symbols!', 'log-line');
+      document.body.classList.remove('alarm-active');
+      initS5Slots();
+      // Generate the secret sequence and send to phone 1 only
+      state.finalSequence = randomSymbolSequence(5);
+      state.finalProgress = 0;
+      send1(Msg.finalSeq(state.finalSequence));
+      break;
+  }
+
+  // Tell both phones which stage has started
+  sendAll(Msg.stageStart(stageKey));
+}
+
+/** S4 countdown timer */
+function startS4Timer() {
+  UI.stageTimer.classList.remove('hidden');
+  state.timerInterval = setInterval(() => {
+    state.s4TimeLeft--;
+    $('s4-countdown').textContent = state.s4TimeLeft;
+    UI.stageTimer.textContent = formatTime(state.s4TimeLeft);
+
+    if (state.s4TimeLeft <= 15) {
+      $('s4-countdown').style.color = 'var(--danger)';
+      $('s4-countdown').style.textShadow = 'var(--glow-r)';
+      Sound.tick();
+    }
+    if (state.s4TimeLeft <= 0) {
+      clearInterval(state.timerInterval);
+      state.timerInterval = null;
+      if (!state.p1StageComplete || !state.p2StageComplete) {
+        log('> TIMER EXPIRED — ALARM CRITICAL', 'log-line danger');
+        increaseAlarm(30);
+      }
+    }
+  }, 1000);
+}
+
+/** Build empty S5 input slots on PC screen */
+function initS5Slots() {
+  const container = $('s5-slots');
+  container.innerHTML = '';
+  for (let i = 0; i < 5; i++) {
+    const slot = document.createElement('div');
+    slot.id = `s5-slot-${i}`;
+    slot.style.cssText = `
+      width:52px;height:52px;border:1px solid var(--border);
+      display:flex;align-items:center;justify-content:center;
+      font-size:24px;background:var(--panel);transition:all 0.3s;
+    `;
+    slot.textContent = '?';
+    container.appendChild(slot);
+  }
+}
+
+/** Handle each symbol tap from phone 2 in Stage 5 */
+function handleFinalTap(symbol) {
+  if (state.stage !== STAGE.S5) return;
+  const expected = state.finalSequence[state.finalProgress];
+  const correct  = symbol === expected;
+  const pos = state.finalProgress;
+
+  if (correct) {
+    // Update the PC slot display
+    const slot = $(`s5-slot-${pos}`);
+    if (slot) {
+      slot.textContent = symbol;
+      slot.style.borderColor  = 'var(--primary)';
+      slot.style.color        = 'var(--primary)';
+      slot.style.boxShadow    = 'var(--glow-g)';
+    }
+    state.finalProgress++;
+    const pct = (state.finalProgress / 5) * 100;
+    updateProgressBars(STAGE.S5, 'p2', pct, `${state.finalProgress}/5 CORRECT`);
+    log(`> SYMBOL ${state.finalProgress}/5 CONFIRMED: ${symbol}`, 'log-line success');
+    Sound.correct();
+
+    // Send confirmation to phone 2
+    send2(Msg.finalTapResult(true, pos, state.finalProgress === 5));
+
+    if (state.finalProgress === 5) {
+      state.p1StageComplete = true;
+      state.p2StageComplete = true;
+      checkStageClear();
+    }
+  } else {
+    // Wrong symbol — reset progress and raise alarm
+    log(`> WRONG SYMBOL! SEQUENCE RESET`, 'log-line danger');
+    increaseAlarm(20);
+    Sound.alarm();
+    state.finalProgress = 0;
+    // Reset all slots
+    for (let i = 0; i < 5; i++) {
+      const slot = $(`s5-slot-${i}`);
+      if (slot) {
+        slot.textContent = '?';
+        slot.style.borderColor = 'var(--danger)';
+        setTimeout(() => { slot.style.borderColor = 'var(--border)'; slot.style.color = ''; slot.style.boxShadow = ''; }, 800);
+      }
+    }
+    updateProgressBars(STAGE.S5, 'p2', 0, 'SEQUENCE RESET');
+    send2(Msg.finalTapResult(false, pos, false));
+  }
+}
+
+/** Check if both phones completed their stage puzzle */
+function checkStageClear() {
+  if (!state.p1StageComplete || !state.p2StageComplete) return;
+  if (state.stageCompleteLock) return;
+  state.stageCompleteLock = true;
+
+  if (state.timerInterval) {
+    clearInterval(state.timerInterval);
+    state.timerInterval = null;
+  }
+
+  document.body.classList.remove('alarm-active');
+  sendAll(Msg.stageComplete(state.stage));
+  log(`> STAGE CLEAR — ADVANCING SYSTEM BREACH`, 'log-line success');
+  Sound.stageComplete();
+
+  setTimeout(() => {
+    const order = [STAGE.S1, STAGE.S2, STAGE.S3, STAGE.S4, STAGE.S5];
+    const next  = order[order.indexOf(state.stage) + 1];
+    if (next) {
+      startStage(next);
+    } else {
+      triggerVictory();
+    }
+  }, 2500);
+}
+
+// ─────────────────────────────────────────────────────
+// END STATES
+// ─────────────────────────────────────────────────────
+function triggerVictory() {
+  state.stage = STAGE.VICTORY;
+  if (state.timerInterval) clearInterval(state.timerInterval);
+  sendAll(Msg.gameVictory());
+  Sound.victory();
+  document.body.classList.remove('alarm-active');
+
+  showScreen('big-message');
+  UI.bigMsgText.textContent = 'ACCESS GRANTED';
+  UI.bigMsgText.style.color = 'var(--primary)';
+  UI.bigMsgText.style.textShadow = 'var(--glow-g)';
+  UI.bigMsgSub.textContent  = 'NEXUS MAINFRAME BREACHED — MISSION COMPLETE';
+
+  log('> ══ ACCESS GRANTED — MISSION ACCOMPLISHED ══', 'log-line success');
+}
+
+function triggerFailure() {
+  state.stage = STAGE.FAILURE;
+  if (state.timerInterval) clearInterval(state.timerInterval);
+  sendAll(Msg.gameFailure());
+  Sound.alarm();
+
+  showScreen('big-message');
+  UI.bigMsgText.textContent = 'INTRUSION DETECTED';
+  UI.bigMsgText.style.color = 'var(--danger)';
+  UI.bigMsgText.style.textShadow = 'var(--glow-r)';
+  UI.bigMsgSub.textContent  = 'ALARM ACTIVATED — OPERATIVES COMPROMISED';
+
+  log('> !! INTRUSION DETECTED — MISSION FAILED !!', 'log-line danger');
+
+  // Flash alarm
+  let count = 0;
+  const flashInterval = setInterval(() => {
+    document.body.style.backgroundColor = count % 2 === 0 ? 'rgba(255,34,85,0.12)' : 'var(--bg)';
+    count++;
+    if (count > 10) {
+      clearInterval(flashInterval);
+      document.body.style.backgroundColor = '';
+    }
+  }, 200);
+}
+
+// ─────────────────────────────────────────────────────
+// BOOT
+// ─────────────────────────────────────────────────────
+initPeer();
+</script>
+</body>
+</html>

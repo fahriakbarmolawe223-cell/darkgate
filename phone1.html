@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>DARKGATE — Signal Decoder</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body class="phone-mode">
+<div id="phone-app">
+
+  <!-- ── Top Header ── -->
+  <div id="phone-header">
+    <span class="role-badge badge-p1">SIGNAL DECODER</span>
+    <span class="stage-badge" id="stage-badge">OFFLINE</span>
+  </div>
+
+  <!-- ── Connection Screen ── -->
+  <div id="phone-connect">
+    <div class="connect-title glow-g">SIGNAL DECODER<br>TERMINAL</div>
+
+    <div style="font-size:11px;letter-spacing:2px;color:var(--text-dim);text-align:center">
+      Enter the room code shown<br>on the main screen
+    </div>
+
+    <div class="connect-input-group">
+      <label>ROOM CODE</label>
+      <input class="room-input" id="room-input" maxlength="6" placeholder="XXXXXX"
+             autocomplete="off" autocorrect="off" spellcheck="false">
+    </div>
+
+    <button class="connect-btn" id="connect-btn">CONNECT</button>
+    <div class="connect-status" id="connect-status">READY TO CONNECT</div>
+
+    <div style="font-size:10px;color:var(--text-dim);letter-spacing:1px;text-align:center;max-width:260px">
+      You are SIGNAL DECODER.<br>
+      Your partner uses phone2.html as FIREWALL BREAKER.
+    </div>
+  </div>
+
+  <!-- ── Puzzle Area (shown during game) ── -->
+  <div id="phone-puzzle" class="hidden"></div>
+
+</div>
+
+<script src="script.js"></script>
+<script>
+/* ============================================================
+   PHONE 1 — SIGNAL DECODER
+   Handles all 5 stage puzzles for Phone 1
+   ============================================================ */
+
+const ROLE = 'phone1';
+let peer = null;
+let conn = null;  // connection to PC (host)
+let currentStage = null;
+let puzzleActive = false;
+
+const puzzle = document.getElementById('phone-puzzle');
+const connectScreen = document.getElementById('phone-connect');
+const stageBadge = document.getElementById('stage-badge');
+
+// ─────────────────────────────────────────────────────
+// CONNECTION SETUP
+// ─────────────────────────────────────────────────────
+
+/** Parse ?room= from URL if present (from QR code scan) */
+function getRoomFromURL() {
+  const params = new URLSearchParams(window.location.search);
+  return (params.get('room') || '').toUpperCase();
+}
+
+function initPhone() {
+  const prefilledCode = getRoomFromURL();
+  if (prefilledCode) {
+    document.getElementById('room-input').value = prefilledCode;
+    // Auto-connect after a short delay
+    setTimeout(connectToHost, 800);
+  }
+}
+
+document.getElementById('connect-btn').addEventListener('click', connectToHost);
+document.getElementById('room-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') connectToHost();
+});
+
+function connectToHost() {
+  const code = document.getElementById('room-input').value.trim().toUpperCase();
+  if (code.length < 3) {
+    setStatus('ENTER ROOM CODE', 'fail');
+    return;
+  }
+
+  setStatus('CONNECTING<span class="loading-dots"></span>', '');
+
+  // Create our own peer (random ID) then connect to host
+  peer = new Peer();
+
+  peer.on('open', () => {
+    const hostId = 'dg-' + code;
+    conn = peer.connect(hostId, { reliable: true });
+
+    conn.on('open', () => {
+      setStatus('CONNECTED!', 'ok');
+      // Identify ourselves to the PC
+      conn.send(Msg.ready(ROLE));
+      stageBadge.textContent = 'CONNECTED';
+    });
+
+    conn.on('data', data => handleServerMessage(data));
+
+    conn.on('close', () => {
+      setStatus('DISCONNECTED', 'fail');
+      stageBadge.textContent = 'OFFLINE';
+    });
+
+    conn.on('error', e => {
+      setStatus('CONNECTION FAILED', 'fail');
+      console.error(e);
+    });
+  });
+
+  peer.on('error', e => {
+    setStatus('PEER ERROR: ' + e.type, 'fail');
+    console.error(e);
+  });
+}
+
+function setStatus(html, cls) {
+  const el = document.getElementById('connect-status');
+  el.innerHTML = html;
+  el.className = 'connect-status ' + (cls === 'ok' ? 'glow-g' : cls === 'fail' ? 'glow-r' : '');
+}
+
+// ─────────────────────────────────────────────────────
+// MESSAGE HANDLING (from PC)
+// ─────────────────────────────────────────────────────
+
+function handleServerMessage(data) {
+  if (!data || !data.type) return;
+
+  switch (data.type) {
+    case 'STAGE_START':
+      currentStage = data.stage;
+      puzzleActive = true;
+      stageBadge.textContent = 'STAGE ' + currentStage;
+      connectScreen.classList.add('hidden');
+      puzzle.classList.remove('hidden');
+      renderStage(data.stage, data.data || {});
+      break;
+
+    case 'STAGE_COMPLETE':
+      showStageClear();
+      break;
+
+    case 'FINAL_SEQUENCE':
+      // Stage 5: PC tells us the secret sequence
+      showFinalSequence(data.sequence);
+      break;
+
+    case 'ALARM_LEVEL':
+      updateAlarmUI(data.level);
+      break;
+
+    case 'GAME_VICTORY':
+      showEndScreen('ACCESS GRANTED', 'glow-g', 'MISSION COMPLETE — WELL DONE, OPERATIVE');
+      break;
+
+    case 'GAME_FAILURE':
+      showEndScreen('COMPROMISED', 'glow-r', 'INTRUSION DETECTED — MISSION FAILED');
+      break;
+  }
+}
+
+// ─────────────────────────────────────────────────────
+// SEND HELPERS
+// ─────────────────────────────────────────────────────
+function sendComplete()  { if (conn?.open) conn.send(Msg.puzzleComplete(currentStage, ROLE)); }
+function sendFail()      { if (conn?.open) conn.send(Msg.puzzleFail(currentStage, ROLE)); Sound.alarm(); }
+function sendProgress(v) { if (conn?.open) conn.send(Msg.progress(currentStage, ROLE, v)); }
+
+// ─────────────────────────────────────────────────────
+// STAGE RENDERER
+// ─────────────────────────────────────────────────────
+
+function renderStage(stageKey, data) {
+  switch (stageKey) {
+    case 'S1': renderS1(); break;
+    case 'S2': renderS2(); break;
+    case 'S3': renderS3(); break;
+    case 'S4': renderS4(); break;
+    case 'S5': renderS5(); break;
+  }
+}
+
+// ─────────────────────────────────────────────────────
+// STAGE 1 — PATTERN ECHO
+// Watch a sequence of symbols flash, then tap them in order
+// ─────────────────────────────────────────────────────
+function renderS1() {
+  puzzle.innerHTML = `
+    <div class="puzzle-title glow-g">PATTERN ECHO</div>
+    <div class="puzzle-instruction">
+      Watch the symbol sequence carefully.<br>
+      Then tap them back in the same order.
+    </div>
+    <div class="sequence-display" id="s1-display">
+      <div style="color:var(--text-dim);font-size:12px;letter-spacing:2px">PREPARING SEQUENCE...</div>
+    </div>
+    <div class="symbol-grid" style="grid-template-columns:repeat(4,1fr)" id="s1-buttons"></div>
+    <div class="feedback-msg" id="s1-feedback"></div>
+    <div class="round-counter" id="s1-rounds"></div>
+  `;
+
+  let round = 0;
+  const totalRounds = 2;
+
+  function updateRoundDots() {
+    const rc = document.getElementById('s1-rounds');
+    if (!rc) return;
+    rc.innerHTML = '';
+    for (let i = 0; i < totalRounds; i++) {
+      const pip = document.createElement('div');
+      pip.className = 'round-pip' + (i < round ? ' done' : '');
+      rc.appendChild(pip);
+    }
+  }
+
+  async function runRound() {
+    updateRoundDots();
+    puzzleActive = true;
+    const display = document.getElementById('s1-display');
+    const buttons = document.getElementById('s1-buttons');
+    if (!display || !buttons) return;
+
+    // Generate a random 3-symbol sequence
+    const seq = randomSymbolSequence(3);
+    const playerInput = [];
+
+    // Show the symbols flashing one by one
+    buttons.innerHTML = '';  // clear buttons while showing sequence
+    display.innerHTML = '';
+
+    // Show slots
+    seq.forEach((_, i) => {
+      const slot = document.createElement('div');
+      slot.className = 'seq-slot';
+      slot.id = `s1-seq-${i}`;
+      slot.textContent = '?';
+      display.appendChild(slot);
+    });
+
+    // Flash each symbol with a brief delay
+    for (let i = 0; i < seq.length; i++) {
+      await sleep(400);
+      const slot = document.getElementById(`s1-seq-${i}`);
+      if (!slot) return;
+      slot.textContent = seq[i];
+      slot.classList.add('active');
+      Sound.flash(i);
+      await sleep(700);
+      slot.textContent = '·';
+      slot.classList.remove('active');
+    }
+
+    await sleep(300);
+
+    // Show input buttons
+    SYMBOLS.forEach(sym => {
+      const btn = document.createElement('button');
+      btn.className = 'sym-btn';
+      btn.textContent = sym;
+      btn.addEventListener('click', () => {
+        if (!puzzleActive) return;
+        Sound.click();
+        playerInput.push(sym);
+        btn.classList.add('pressed');
+        setTimeout(() => btn.classList.remove('pressed'), 200);
+        checkInput();
+      });
+      buttons.appendChild(btn);
+    });
+
+    // Also show what the player has entered so far
+    function checkInput() {
+      const pos = playerInput.length - 1;
+      const slot = document.getElementById(`s1-seq-${pos}`);
+      if (slot) {
+        slot.textContent = playerInput[pos];
+        slot.classList.add('filled');
+      }
+
+      if (playerInput[pos] !== seq[pos]) {
+        // Wrong!
+        if (slot) { slot.classList.add('error'); }
+        document.getElementById('s1-feedback').textContent = '✗ WRONG — RETRYING';
+        document.getElementById('s1-feedback').className = 'feedback-msg fail';
+        sendFail();
+        puzzleActive = false;
+        setTimeout(runRound, 1200);
+        return;
+      }
+
+      if (playerInput.length === seq.length) {
+        // Correct round!
+        document.getElementById('s1-feedback').textContent = '✓ SEQUENCE CONFIRMED';
+        document.getElementById('s1-feedback').className = 'feedback-msg ok';
+        Sound.correct();
+        puzzleActive = false;
+        round++;
+        sendProgress(Math.round((round / totalRounds) * 100));
+        updateRoundDots();
+
+        if (round >= totalRounds) {
+          setTimeout(sendComplete, 600);
+        } else {
+          setTimeout(runRound, 1000);
+        }
+      }
+    }
+  }
+
+  runRound();
+}
+
+// ─────────────────────────────────────────────────────
+// STAGE 2 — CODE RECONSTRUCTOR
+// Memorise a 4-letter code, then tap the letters in order
+// ─────────────────────────────────────────────────────
+function renderS2() {
+  puzzle.innerHTML = `
+    <div class="puzzle-title glow-g">CODE RECONSTRUCTOR</div>
+    <div class="puzzle-instruction" id="s2-instruction">
+      Memorise the code shown below.<br>
+      Then tap the letters in the correct order.
+    </div>
+    <div id="s2-main"></div>
+    <div class="feedback-msg" id="s2-feedback"></div>
+    <div class="round-counter" id="s2-rounds"></div>
+  `;
+
+  let round = 0;
+  const totalRounds = 2;
+
+  function updateRoundDots() {
+    const rc = document.getElementById('s2-rounds');
+    if (!rc) return;
+    rc.innerHTML = '';
+    for (let i = 0; i < totalRounds; i++) {
+      const pip = document.createElement('div');
+      pip.className = 'round-pip' + (i < round ? ' done' : '');
+      rc.appendChild(pip);
+    }
+  }
+
+  async function runRound() {
+    updateRoundDots();
+    puzzleActive = true;
+    const main = document.getElementById('s2-main');
+    const fb   = document.getElementById('s2-feedback');
+    if (!main) return;
+
+    const codeData = ANAGRAM_CODES[round % ANAGRAM_CODES.length];
+    const code = codeData.code;
+    const letters = code.split('');
+
+    // Show the code for 2 seconds
+    main.innerHTML = `
+      <div style="text-align:center;margin:12px 0;font-size:11px;letter-spacing:2px;color:var(--text-dim)">MEMORISE THIS CODE:</div>
+      <div style="font-family:var(--font-head);font-size:44px;letter-spacing:12px;color:var(--primary);
+                  text-shadow:var(--glow-g);text-align:center;padding:16px">${code}</div>
+      <div style="text-align:center;font-size:11px;letter-spacing:2px;color:var(--warning)">LOCKING IN 2s...</div>
+    `;
+
+    await sleep(2000);
+    if (!document.getElementById('s2-main')) return;
+
+    // Scramble the letters
+    const scrambled = shuffle([...letters]);
+    const entered = [];
+
+    function redraw() {
+      const m = document.getElementById('s2-main');
+      if (!m) return;
+      m.innerHTML = `
+        <div style="font-size:11px;letter-spacing:2px;color:var(--text-dim);text-align:center;margin-bottom:8px">
+          TAP LETTERS IN CORRECT ORDER
+        </div>
+        <div class="code-slots" id="s2-slots"></div>
+        <div style="height:12px"></div>
+        <div class="code-tiles" id="s2-tiles"></div>
+      `;
+
+      // Render answer slots
+      const slotsEl = document.getElementById('s2-slots');
+      for (let i = 0; i < letters.length; i++) {
+        const slot = document.createElement('div');
+        slot.className = 'code-slot';
+        slot.id = `s2-slot-${i}`;
+        slot.textContent = entered[i] || '';
+        slotsEl.appendChild(slot);
+      }
+
+      // Render scrambled tiles
+      const tilesEl = document.getElementById('s2-tiles');
+      scrambled.forEach((letter, idx) => {
+        const tile = document.createElement('div');
+        tile.className = 'code-tile' + (entered.includes(letter) && entered.indexOf(letter) >= 0
+          ? '' : '');
+        tile.dataset.letter = letter;
+        tile.dataset.idx    = idx;
+        tile.textContent = letter;
+
+        // Mark as used if already entered
+        const usedCount = entered.filter(e => e === letter).length;
+        const totalCount = scrambled.filter(l => l === letter).length;
+        // Count how many of this letter have been used
+        let usedSoFar = 0;
+        scrambled.slice(0, idx).forEach(l => { if (l === letter) usedSoFar++; });
+        if (usedSoFar < usedCount) tile.classList.add('used');
+
+        tile.addEventListener('click', () => {
+          if (!puzzleActive) return;
+          if (tile.classList.contains('used')) return;
+          Sound.click();
+          entered.push(letter);
+          tile.classList.add('used');
+
+          const slotIdx = entered.length - 1;
+          const slot = document.getElementById(`s2-slot-${slotIdx}`);
+          if (slot) slot.textContent = letter;
+
+          if (entered.length === letters.length) {
+            checkCode();
+          }
+        });
+        tilesEl.appendChild(tile);
+      });
+    }
+
+    function checkCode() {
+      const isCorrect = entered.join('') === code;
+      const fb = document.getElementById('s2-feedback');
+      if (isCorrect) {
+        if (fb) { fb.textContent = '✓ CODE CONFIRMED'; fb.className = 'feedback-msg ok'; }
+        Sound.correct();
+        puzzleActive = false;
+        round++;
+        sendProgress(Math.round((round / totalRounds) * 100));
+        updateRoundDots();
+        if (round >= totalRounds) {
+          setTimeout(sendComplete, 700);
+        } else {
+          setTimeout(runRound, 1000);
+        }
+      } else {
+        if (fb) { fb.textContent = '✗ WRONG CODE — RETRY'; fb.className = 'feedback-msg fail'; }
+        sendFail();
+        puzzleActive = false;
+        setTimeout(runRound, 1200);
+      }
+    }
+
+    redraw();
+  }
+
+  runRound();
+}
+
+// ─────────────────────────────────────────────────────
+// STAGE 3 — MEMORY MATRIX
+// Standard 4x2 memory card matching game
+// ─────────────────────────────────────────────────────
+function renderS3() {
+  // 4 pairs of symbols = 8 cards
+  const pairs = [...SYMBOLS.slice(0,4), ...SYMBOLS.slice(0,4)];
+  const cards = shuffle(pairs);
+  let flipped = [];   // indices of currently face-up (unmatched) cards
+  let matched = 0;
+  let locked  = false;
+
+  puzzle.innerHTML = `
+    <div class="puzzle-title glow-g">MEMORY MATRIX</div>
+    <div class="puzzle-instruction">
+      Flip cards to find matching symbol pairs.<br>Match all 4 pairs to proceed.
+    </div>
+    <div class="memory-grid" id="s3-grid"></div>
+    <div class="feedback-msg" id="s3-feedback"></div>
+  `;
+
+  const grid = document.getElementById('s3-grid');
+
+  function buildCards() {
+    grid.innerHTML = '';
+    cards.forEach((sym, i) => {
+      const card = document.createElement('div');
+      card.className = 'mem-card';
+      card.dataset.idx = i;
+      card.dataset.sym = sym;
+      card.innerHTML = `
+        <div class="card-back">▣</div>
+        <span class="card-face" style="font-size:28px">${sym}</span>
+      `;
+      card.addEventListener('click', () => flipCard(card, i));
+      grid.appendChild(card);
+    });
+  }
+
+  function flipCard(card, idx) {
+    if (locked) return;
+    if (card.classList.contains('matched')) return;
+    if (card.classList.contains('revealed')) return;
+    if (flipped.length >= 2) return;
+
+    card.classList.add('revealed');
+    Sound.click();
+    flipped.push(idx);
+
+    if (flipped.length === 2) {
+      locked = true;
+      const [i1, i2] = flipped;
+      const c1 = grid.querySelector(`[data-idx="${i1}"]`);
+      const c2 = grid.querySelector(`[data-idx="${i2}"]`);
+
+      if (cards[i1] === cards[i2]) {
+        // Match!
+        setTimeout(() => {
+          c1.classList.add('matched');
+          c2.classList.add('matched');
+          matched++;
+          Sound.correct();
+          const pct = Math.round((matched / 4) * 100);
+          sendProgress(pct);
+          const fb = document.getElementById('s3-feedback');
+          if (fb) fb.textContent = `✓ PAIR ${matched}/4 MATCHED`;
+          if (fb) fb.className = 'feedback-msg ok';
+
+          flipped = [];
+          locked  = false;
+
+          if (matched === 4) {
+            setTimeout(sendComplete, 700);
+          }
+        }, 400);
+      } else {
+        // No match
+        setTimeout(() => {
+          c1.classList.remove('revealed');
+          c2.classList.remove('revealed');
+          flipped = [];
+          locked  = false;
+          const fb = document.getElementById('s3-feedback');
+          if (fb) { fb.textContent = '✗ NO MATCH'; fb.className = 'feedback-msg fail'; }
+          sendFail();
+        }, 900);
+      }
+    }
+  }
+
+  buildCards();
+}
+
+// ─────────────────────────────────────────────────────
+// STAGE 4 — FRAGMENT MATCH (timed)
+// Tap a code fragment on the left, then its completion on the right
+// ─────────────────────────────────────────────────────
+function renderS4() {
+  // Use all 4 pairs from CODE_FRAGMENTS
+  const fragments = shuffle([...CODE_FRAGMENTS]);
+  const lefts  = fragments.map(f => f.left);
+  const rights = shuffle(fragments.map(f => f.right));
+
+  let selectedLeft  = null; // index in lefts
+  let matched = [];         // indices that have been matched
+  let mistakes = 0;
+  let timeLeft = 50;
+
+  puzzle.innerHTML = `
+    <div class="puzzle-title glow-g">FRAGMENT MATCH</div>
+    <div class="puzzle-instruction">
+      Tap a left fragment, then its matching right piece.<br>
+      Complete all 4 pairs quickly!
+    </div>
+    <div class="phone-timer" id="s4-timer">0:50</div>
+    <div class="match-area">
+      <div class="match-col" id="s4-left"></div>
+      <div class="match-col" id="s4-right"></div>
+    </div>
+    <div class="feedback-msg" id="s4-feedback"></div>
+  `;
+
+  function buildGrid() {
+    const leftEl  = document.getElementById('s4-left');
+    const rightEl = document.getElementById('s4-right');
+    if (!leftEl || !rightEl) return;
+    leftEl.innerHTML  = '';
+    rightEl.innerHTML = '';
+
+    lefts.forEach((text, i) => {
+      const item = document.createElement('div');
+      item.className = 'match-item' + (matched.includes(i) ? ' matched' : '');
+      item.dataset.idx = i;
+      item.textContent = text;
+      if (!matched.includes(i)) {
+        item.addEventListener('click', () => selectLeft(i, item));
+      }
+      leftEl.appendChild(item);
+    });
+
+    rights.forEach((text, i) => {
+      // Find which original fragment this right piece belongs to
+      const originalIdx = fragments.findIndex(f => f.right === text);
+      const item = document.createElement('div');
+      item.className = 'match-item' + (matched.includes(originalIdx) ? ' matched' : '');
+      item.dataset.orig = originalIdx;
+      item.textContent  = text;
+      if (!matched.includes(originalIdx)) {
+        item.addEventListener('click', () => selectRight(originalIdx, item));
+      }
+      rightEl.appendChild(item);
+    });
+  }
+
+  function selectLeft(idx, el) {
+    if (!puzzleActive) return;
+    Sound.click();
+    selectedLeft = idx;
+    // Highlight
+    document.querySelectorAll('#s4-left .match-item').forEach(i => i.classList.remove('selected'));
+    el.classList.add('selected');
+  }
+
+  function selectRight(origIdx, el) {
+    if (!puzzleActive) return;
+    if (selectedLeft === null) return;
+    Sound.click();
+
+    if (selectedLeft === origIdx) {
+      // Correct match!
+      Sound.correct();
+      matched.push(origIdx);
+      const pct = Math.round((matched.length / 4) * 100);
+      sendProgress(pct);
+      const fb = document.getElementById('s4-feedback');
+      if (fb) { fb.textContent = `✓ ${lefts[origIdx]}+${fragments[origIdx].right}`; fb.className = 'feedback-msg ok'; }
+      selectedLeft = null;
+      buildGrid();
+
+      if (matched.length === 4) {
+        clearInterval(timer);
+        puzzleActive = false;
+        setTimeout(sendComplete, 600);
+      }
+    } else {
+      // Wrong match
+      mistakes++;
+      const fb = document.getElementById('s4-feedback');
+      if (fb) { fb.textContent = '✗ WRONG PAIR'; fb.className = 'feedback-msg fail'; }
+      el.classList.add('wrong-match');
+      sendFail();
+      setTimeout(() => { el.classList.remove('wrong-match'); }, 500);
+      selectedLeft = null;
+      document.querySelectorAll('#s4-left .match-item').forEach(i => i.classList.remove('selected'));
+    }
+  }
+
+  // Timer
+  const timer = setInterval(() => {
+    timeLeft--;
+    const timerEl = document.getElementById('s4-timer');
+    if (timerEl) {
+      timerEl.textContent = timeLeft < 10 ? `0:0${timeLeft}` : `0:${timeLeft}`;
+      if (timeLeft <= 10) timerEl.classList.add('urgent');
+    }
+    if (timeLeft <= 0) {
+      clearInterval(timer);
+      puzzleActive = false;
+      sendFail();
+    }
+  }, 1000);
+
+  buildGrid();
+}
+
+// ─────────────────────────────────────────────────────
+// STAGE 5 — FINAL: SEE THE SEQUENCE
+// Phone 1 sees the secret sequence and calls it out to Phone 2
+// ─────────────────────────────────────────────────────
+function renderS5() {
+  puzzle.innerHTML = `
+    <div class="puzzle-title glow-g">FINAL TRANSMISSION</div>
+    <div class="puzzle-instruction" style="color:var(--warning)">
+      ⚠ READ THIS SEQUENCE ALOUD TO YOUR PARTNER ⚠
+    </div>
+    <div class="final-seq-display" id="s5-seq-box">
+      <div class="final-call-label">WAITING FOR SEQUENCE...</div>
+    </div>
+    <div style="margin:12px 0;font-size:11px;letter-spacing:2px;color:var(--text-dim);text-align:center;line-height:1.8">
+      Your partner must enter each symbol<br>
+      in the order you speak them.<br>
+      Speak clearly and confirm each one.
+    </div>
+    <div style="font-size:11px;letter-spacing:2px;text-align:center;color:var(--secondary)" id="s5-partner-progress">
+      PARTNER INPUT: 0/5
+    </div>
+  `;
+}
+
+/** Called when PC sends us the final sequence */
+function showFinalSequence(seq) {
+  const box = document.getElementById('s5-seq-box');
+  if (!box) return;
+  box.innerHTML = `
+    <div class="final-call-label">CALL OUT THIS SEQUENCE:</div>
+    <div class="final-seq-symbols">${seq.join('  ')}</div>
+    <div style="font-size:11px;letter-spacing:2px;color:var(--text-dim)">
+      ${seq.map((s,i) => `${i+1}. ${s}`).join('&nbsp;&nbsp;')}
+    </div>
+  `;
+}
+
+// ─────────────────────────────────────────────────────
+// STAGE CLEAR (shown briefly between stages)
+// ─────────────────────────────────────────────────────
+function showStageClear() {
+  puzzleActive = false;
+  puzzle.innerHTML = `
+    <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px">
+      <div class="stage-complete-msg">
+        <h2>STAGE CLEAR</h2>
+        <p style="font-size:11px;letter-spacing:3px;color:var(--text-dim);margin-top:8px">
+          ADVANCING TO NEXT LAYER...
+        </p>
+      </div>
+    </div>
+  `;
+  Sound.stageComplete();
+}
+
+// ─────────────────────────────────────────────────────
+// END SCREENS
+// ─────────────────────────────────────────────────────
+function showEndScreen(title, cls, sub) {
+  puzzleActive = false;
+  puzzle.innerHTML = `
+    <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;text-align:center">
+      <div class="puzzle-title ${cls}" style="font-size:22px;letter-spacing:4px">${title}</div>
+      <div style="font-size:11px;letter-spacing:2px;color:var(--text-dim)">${sub}</div>
+    </div>
+  `;
+}
+
+// ─────────────────────────────────────────────────────
+// ALARM UI FEEDBACK
+// ─────────────────────────────────────────────────────
+function updateAlarmUI(level) {
+  if (level >= 70) {
+    document.body.style.borderTop = '2px solid var(--danger)';
+  } else if (level >= 40) {
+    document.body.style.borderTop = '2px solid var(--warning)';
+  } else {
+    document.body.style.borderTop = '';
+  }
+}
+
+// ─────────────────────────────────────────────────────
+// BOOT
+// ─────────────────────────────────────────────────────
+initPhone();
+</script>
+</body>
+</html>
